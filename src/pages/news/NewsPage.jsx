@@ -89,11 +89,13 @@ export default function NewsPage() {
   const [search, setSearch] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [items, setItems] = useState([])
+  const [globalCategories, setGlobalCategories] = useState([])
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
+  const [globalTotal, setGlobalTotal] = useState(0)
   const limit = 15
 
   // Form / Modal States
@@ -115,8 +117,8 @@ export default function NewsPage() {
   }, [search])
 
   // Load news list & stats from backend
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async ({ quiet = false } = {}) => {
+    if (!quiet) setLoading(true)
     setError(null)
     try {
       const params = { page, limit }
@@ -124,19 +126,39 @@ export default function NewsPage() {
       if (categoryFilter !== 'all') params.category = categoryFilter
       if (searchQuery) params.search = searchQuery
 
-      const [res, st] = await Promise.all([
-        NewsAPI.getAllAdmin(params),
-        NewsAPI.getStats().catch(() => null),
-      ])
-
-      const data = res?.data ?? res
-      const newsList = Array.isArray(data?.news)
-        ? data.news
-        : Array.isArray(data?.data)
-        ? data.data
-        : Array.isArray(data)
-        ? data
-        : []
+      let data, newsList = [], st = null
+      if (tab === 'global') {
+        const gParams = { page, limit }
+        if (categoryFilter && categoryFilter !== 'all') gParams.category = categoryFilter
+        if (searchQuery) gParams.q = searchQuery
+        const [globalRes, stRes] = await Promise.all([
+          NewsAPI.getGlobal(gParams),
+          NewsAPI.getStats().catch(() => null),
+        ])
+        st = stRes
+        data = globalRes?.data ?? globalRes
+        newsList = Array.isArray(data?.items) ? data.items : []
+        setGlobalTotal(data?.total ?? newsList.length)
+      } else {
+        const [res, stRes, gRes] = await Promise.all([
+          NewsAPI.getAllAdmin(params),
+          NewsAPI.getStats().catch(() => null),
+          NewsAPI.getGlobal({ page: 1, limit: 1 }).catch(() => null),
+        ])
+        st = stRes
+        const gData = gRes?.data ?? gRes
+        if (typeof gData?.total === 'number') setGlobalTotal(gData.total)
+        data = res?.data ?? res
+        newsList = Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.news)
+          ? data.news
+          : Array.isArray(data?.data)
+          ? data.data
+          : Array.isArray(data)
+          ? data
+          : []
+      }
 
       setItems(newsList)
       setTotal(data?.total ?? data?.meta?.total ?? newsList.length)
@@ -144,13 +166,37 @@ export default function NewsPage() {
     } catch (e) {
       setError(e.message || 'Failed to load news')
     } finally {
-      setLoading(false)
+      if (!quiet) setLoading(false)
     }
   }, [tab, categoryFilter, searchQuery, page])
 
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => {
+    if (tab !== 'global') return
+    let active = true
+    NewsAPI.getGlobalCategories()
+      .then((response) => {
+        const data = response?.data ?? response
+        if (active && Array.isArray(data)) {
+          setGlobalCategories(data.filter((category) => typeof category === 'string'))
+        }
+      })
+      .catch(() => {
+        if (active) setGlobalCategories([])
+      })
+    return () => {
+      active = false
+    }
+  }, [tab])
+
+  useEffect(() => {
+    if (tab !== 'global') return
+    const timer = window.setInterval(() => load({ quiet: true }), 60_000)
+    return () => window.clearInterval(timer)
+  }, [tab, load])
 
   // Open Edit Modal with all fields pre-filled
   const openEdit = (item) => {
@@ -370,15 +416,19 @@ export default function NewsPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-            <Eye className="w-5 h-5" />
+        <div
+          onClick={() => { setTab('global'); setPage(1); }}
+          className="bg-white rounded-2xl p-3.5 border border-emerald-100 shadow-xs flex items-center gap-3 cursor-pointer hover:border-emerald-300 transition-all"
+        >
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <Newspaper className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-lg font-black text-blue-600">
-              {(stats?.totalViews ?? stats?.views ?? 0).toLocaleString()}
+            <p className="text-lg font-black text-emerald-600">{globalTotal.toLocaleString()}</p>
+            <p className="text-[10px] font-bold text-gray-400 uppercase flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse inline-block" />
+              Live News
             </p>
-            <p className="text-[10px] font-bold text-gray-400 uppercase">Total Reads / Views</p>
           </div>
         </div>
       </div>
@@ -417,7 +467,7 @@ export default function NewsPage() {
               className="appearance-none bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-700 outline-none pr-8 cursor-pointer h-9"
             >
               <option value="all">All Categories</option>
-              {CATEGORIES.map((cat) => (
+              {(tab === 'global' && globalCategories.length ? globalCategories : CATEGORIES).map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -448,11 +498,13 @@ export default function NewsPage() {
             { id: 'draft', label: 'Drafts' },
             { id: 'scheduled', label: 'Scheduled' },
             { id: 'archived', label: 'Archived' },
+            { id: 'global', label: '🔴 Live News' },
           ].map((t) => (
             <button
               key={t.id}
               onClick={() => {
                 setTab(t.id)
+                if (tab !== t.id) setCategoryFilter('all')
                 setPage(1)
               }}
               className={`shrink-0 text-[11px] font-bold px-3 py-1.5 rounded-xl border transition-all cursor-pointer ${
@@ -844,7 +896,7 @@ export default function NewsPage() {
                   <div className="flex items-start gap-3.5 min-w-0 flex-1">
                     {/* Thumbnail Image */}
                     <div
-                      onClick={() => navigate(`/news/${item._id}`)}
+                      onClick={() => navigate(`/news/${item._id}${tab === 'global' ? '?type=global' : ''}`)}
                       className="w-20 h-20 rounded-2xl bg-gray-100 shrink-0 overflow-hidden border border-gray-100 flex items-center justify-center cursor-pointer relative"
                     >
                       {cover ? (
@@ -892,21 +944,21 @@ export default function NewsPage() {
                       </div>
 
                       <h3
-                        onClick={() => navigate(`/news/${item._id}`)}
+                        onClick={() => navigate(`/news/${item._id}${tab === 'global' ? '?type=global' : ''}`)}
                         className="text-sm font-black text-gray-900 leading-snug line-clamp-1 hover:text-[var(--primary)] cursor-pointer transition-colors"
                       >
                         {item.title}
                       </h3>
 
                       <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
-                        {item.shortDescription || item.summary || 'No summary provided.'}
+                        {item.shortDescription || item.summary || item.description || 'No summary provided.'}
                       </p>
 
                       <div className="flex items-center gap-3 text-[10px] text-gray-400 mt-2 flex-wrap font-semibold">
                         <span className="flex items-center gap-1">
                           <Calendar className="w-3 h-3" />
-                          {item.publishDate
-                            ? new Date(item.publishDate).toLocaleDateString('en-IN')
+                          {item.publishDate || item.publishedAt
+                            ? new Date(item.publishDate || item.publishedAt).toLocaleDateString('en-IN')
                             : item.createdAt
                             ? new Date(item.createdAt).toLocaleDateString('en-IN')
                             : '—'}

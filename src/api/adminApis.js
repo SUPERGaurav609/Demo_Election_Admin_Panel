@@ -442,9 +442,12 @@ export const ManifestoAPI = {
 export const NewsAPI = {
   getAll: (params = {}) => api('GET', `/news?${new URLSearchParams(params)}`),
   getAllAdmin: (params = {}) => api('GET', `/news/admin?${new URLSearchParams(params)}`),
-  getOne: (id) => api('GET', `/news/admin/${id}`).catch(() => api('GET', `/news/${id}`)),
+  getOne: (id) => (typeof window !== 'undefined' && window.location.search.includes('type=global')) ? api('GET', `/api/news/${id}`) : api('GET', `/news/admin/${id}`).catch(() => api('GET', `/news/${id}`)).catch(() => api('GET', `/api/news/${id}`)),
   getCategories: () => api('GET', '/news/categories'),
   getStats: () => api('GET', '/news/stats'),
+  getGlobal: (params = {}) => api('GET', `/api/news?${new URLSearchParams(params)}`),
+  getGlobalCategories: () => api('GET', '/api/news/categories'),
+  syncGlobal: () => api('POST', '/api/news/sync'),
   create: (data) => api('POST', '/news', data),
   update: (id, data) => api('PATCH', `/news/${id}`, data),
   updateStatus: (id, status) => api('PATCH', `/news/${id}/status`, { status }),
