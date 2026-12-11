@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Election Admin Panel</string>
+    <string name="title_activity_main">Election Admin Panel</string>
+    <string name="package_name">com.digicoders.electionadmin</string>
+    <string name="custom_url_scheme">com.digicoders.electionadmin</string>
+</resources>
