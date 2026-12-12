@@ -38,12 +38,7 @@ export default function UsersPage() {
       const params = { page, limit }
       if (search) params.search = search
       if (filter !== 'All') params.category = filter.toLowerCase()
-      const [res, an, tags, area] = await Promise.all([
-        CitizensAPI.getAll(params),
-        CitizensAPI.getAnalytics().catch(() => null),
-        CitizensAPI.getAvailableTags().catch(() => null),
-        UsersAPI.getAreaCount().catch(() => null),
-      ])
+      const res = await CitizensAPI.getAll(params)
       const raw = res?.data ?? res ?? {}
       const citizensList = Array.isArray(raw?.data)
         ? raw.data
@@ -57,24 +52,36 @@ export default function UsersPage() {
       setUsers(citizensList)
       setTotal(totalCount)
 
-      const anData = an?.data ?? an ?? {}
-      const overview = anData?.overview ?? {}
-      const cats = anData?.categories ?? {}
-
-      setStats({
-        totalCitizens: overview?.totalCitizens ?? totalCount,
-        totalMembers: cats?.member ?? 0,
-        totalVolunteers: cats?.volunteer ?? 0,
-        activeUsers: overview?.active ?? totalCount,
-      })
-
-      setAvailTags(tags?.data?.tags ?? tags?.tags ?? [])
-      setAreaStats(area?.data ?? area ?? [])
+      setStats(prev => ({ ...prev, totalCitizens: totalCount }))
     } catch (e) { setError(e.message) }
     finally { setLoading(false) }
   }, [page, search, filter])
 
   useEffect(() => { load() }, [load])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      CitizensAPI.getAnalytics().catch(() => null),
+      CitizensAPI.getAvailableTags().catch(() => null),
+      UsersAPI.getAreaCount().catch(() => null),
+    ]).then(([an, tags, area]) => {
+      if (!active) return
+      const anData = an?.data ?? an ?? {}
+      const overview = anData?.overview ?? {}
+      const cats = anData?.categories ?? {}
+      setStats(prev => ({
+        ...prev,
+        totalCitizens: overview?.totalCitizens ?? prev?.totalCitizens ?? 0,
+        totalMembers: cats?.member ?? 0,
+        totalVolunteers: cats?.volunteer ?? 0,
+        activeUsers: overview?.active ?? prev?.totalCitizens ?? 0,
+      }))
+      setAvailTags(tags?.data?.tags ?? tags?.tags ?? [])
+      setAreaStats(area?.data ?? area ?? [])
+    })
+    return () => { active = false }
+  }, [])
 
   const handleExport = async () => {
     setExporting(true)

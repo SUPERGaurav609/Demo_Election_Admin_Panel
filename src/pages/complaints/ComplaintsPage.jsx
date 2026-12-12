@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { io } from 'socket.io-client'
 import {
   ClipboardList,
   ChevronRight,
@@ -15,7 +16,7 @@ import {
   Flame,
   Globe
 } from 'lucide-react'
-import { ComplaintsAPI } from '../../api/adminApis'
+import { BASE_URL, ComplaintsAPI } from '../../api/adminApis'
 import { Skeleton, ApiError, useToast } from '../../hooks/useFetch.jsx'
 
 const statusConfig = {
@@ -88,8 +89,8 @@ export default function ComplaintsPage() {
     loadCategories()
   }, [loadCategories])
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true)
     setError(null)
     try {
       const params = { page, limit }
@@ -163,15 +164,35 @@ export default function ComplaintsPage() {
         rejected: sumRejected,
       })
     } catch (e) {
-      setError(e.message)
+      if (!silent) setError(e.message)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
-  }, [page, filter, categoryFilter, priorityFilter, search])
+  }, [page, filter, categoryFilter, priorityFilter, publicFilter, search])
 
   useEffect(() => {
     load()
   }, [load])
+
+  useEffect(() => {
+    const refreshTimer = window.setInterval(() => load(true), 12000)
+    return () => window.clearInterval(refreshTimer)
+  }, [load])
+
+  useEffect(() => {
+    const token = localStorage.getItem('admin_token')
+    if (!token) return undefined
+    const socket = io(`${BASE_URL.replace(/\/$/, '')}/complaints`, {
+      auth: { token },
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+    })
+    socket.on('complaint.created', (complaint) => {
+      show(`New complaint from ${complaint.citizenName} (${complaint.mobile}) • Voter ID: ${complaint.voterId} • ${complaint.category}`)
+      load(true)
+    })
+    return () => socket.disconnect()
+  }, [load, show])
 
   // Handle CSV/Excel Export
   const handleExport = async (format = 'csv') => {
@@ -289,7 +310,7 @@ export default function ComplaintsPage() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
-            placeholder="Search Complaint ID, title, or citizen..."
+            placeholder="Search complaint ID, title, citizen name, mobile, or Voter ID..."
             value={search}
             onChange={(e) => {
               setSearch(e.target.value)
@@ -423,6 +444,7 @@ export default function ComplaintsPage() {
               const photoCount = (c.attachments?.length || 0) + (c.mediaUrls?.length || 0)
               const citizenName = c.userId?.name || c.user?.name || 'Citizen'
               const citizenMobile = c.userId?.mobile || c.user?.mobile || ''
+              const citizenVoterId = c.userId?.voterId || c.userId?.customFields?.voter_id || c.userId?.customFields?.voterId || c.user?.voterId || ''
 
               return (
                 <div
@@ -467,6 +489,7 @@ export default function ComplaintsPage() {
                   <div className="flex items-center justify-between flex-wrap gap-2 mt-3 pt-3 border-t border-gray-50 text-[11px] text-gray-400">
                     <div className="flex items-center gap-3">
                       <span>👤 {citizenName} {citizenMobile ? `(${citizenMobile})` : ''}</span>
+                      {citizenVoterId && <span className="font-bold text-slate-600">EPIC: {citizenVoterId}</span>}
                       <span>📍 {c.areaId?.name || c.area?.name || 'Area'}</span>
                       <span className="bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded font-medium">
                         {c.category || 'General'}

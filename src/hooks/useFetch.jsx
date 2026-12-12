@@ -64,10 +64,10 @@ export function ApiError({ message, onRetry }) {
 // Toast notification
 export function useToast() {
   const [toast, setToast] = useState(null)
-  const show = (msg, type = 'success') => {
+  const show = useCallback((msg, type = 'success') => {
     setToast({ msg, type })
     setTimeout(() => setToast(null), 3000)
-  }
+  }, [])
   const Toast = () => toast ? (
     <div className={`fixed top-16 left-1/2 -translate-x-1/2 z-[9999] px-4 py-2.5 rounded-2xl shadow-xl text-white text-sm font-semibold flex items-center gap-2 ${toast.type === 'success' ? 'bg-green-500' : 'bg-red-500'}`}>
       {toast.type === 'success'

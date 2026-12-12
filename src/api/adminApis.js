@@ -16,7 +16,7 @@ const getToken = () => localStorage.getItem('admin_token')
 // 4. LocalStorage (tenant_slug)
 // 5. Subdomain (if configured)
 export const getTenantSlug = () => {
-  const envSlug = (import.meta.env.VITE_TENANT_SLUG || import.meta.env.VITE_DEFAULT_TENANT_SLUG || '').trim().toLowerCase()
+  const envSlug = (import.meta.env.VITE_DEFAULT_TENANT_SLUG || import.meta.env.VITE_TENANT_SLUG || '').trim().toLowerCase()
 
   if (typeof window !== 'undefined') {
     // 1️⃣ URL param (?tenant=slug) allows testing any tenant dynamically
@@ -28,7 +28,18 @@ export const getTenantSlug = () => {
       return clean
     }
 
-    // 2️⃣ A successful login pins API requests to the tenant returned by the backend.
+    // Configured tenant takes priority over stale tenant data from an older login.
+    if (envSlug) {
+      return envSlug
+    }
+
+    // Respect the tenant picker when this panel build has no fixed tenant.
+    const slugFromStorage = localStorage.getItem('tenant_slug')
+    if (slugFromStorage && slugFromStorage.trim()) {
+      return slugFromStorage.trim().toLowerCase()
+    }
+
+    // Keep using the backend-returned tenant for authenticated requests.
     try {
       const savedUser = localStorage.getItem('admin_user')
       if (savedUser) {
@@ -37,17 +48,6 @@ export const getTenantSlug = () => {
         if (userTenant) return userTenant.trim().toLowerCase()
       }
     } catch {}
-
-    // 3️⃣ Use configured tenant as the default before considering stale storage.
-    if (envSlug) {
-      return envSlug
-    }
-
-    // 4️⃣ Tenant slug saved by tenant picker or previous visit.
-    const slugFromStorage = localStorage.getItem('tenant_slug')
-    if (slugFromStorage && slugFromStorage.trim()) {
-      return slugFromStorage.trim().toLowerCase()
-    }
 
     // 5️⃣ Subdomain (e.g. neta-name.vikasdarpan.com)
     const host = window.location.hostname || ''
