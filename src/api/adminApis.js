@@ -11,9 +11,9 @@ const getToken = () => localStorage.getItem('admin_token')
 
 // ✅ Pure Environment / Dynamic Tenant Resolution (No hardcoding):
 // 1. URL Query Param (?tenant=...)
-// 2. VITE_TENANT_SLUG (.env file - e.g. VITE_TENANT_SLUG=digicoders)
-// 3. LocalStorage (tenant_slug)
-// 4. Saved Logged-in Admin User
+// 2. Saved Logged-in Admin User (tenant returned by login)
+// 3. VITE_TENANT_SLUG / VITE_DEFAULT_TENANT_SLUG (.env fallback)
+// 4. LocalStorage (tenant_slug)
 // 5. Subdomain (if configured)
 export const getTenantSlug = () => {
   const envSlug = (import.meta.env.VITE_TENANT_SLUG || import.meta.env.VITE_DEFAULT_TENANT_SLUG || '').trim().toLowerCase()
@@ -28,18 +28,7 @@ export const getTenantSlug = () => {
       return clean
     }
 
-    // 2️⃣ Pure .env priority: If set in .env, always use that
-    if (envSlug) {
-      return envSlug
-    }
-
-    // 3️⃣ localStorage me saved tenant slug
-    const slugFromStorage = localStorage.getItem('tenant_slug')
-    if (slugFromStorage && slugFromStorage.trim()) {
-      return slugFromStorage.trim().toLowerCase()
-    }
-
-    // 4️⃣ Saved admin user ka tenant
+    // 2️⃣ A successful login pins API requests to the tenant returned by the backend.
     try {
       const savedUser = localStorage.getItem('admin_user')
       if (savedUser) {
@@ -48,6 +37,17 @@ export const getTenantSlug = () => {
         if (userTenant) return userTenant.trim().toLowerCase()
       }
     } catch {}
+
+    // 3️⃣ Use configured tenant as the default before considering stale storage.
+    if (envSlug) {
+      return envSlug
+    }
+
+    // 4️⃣ Tenant slug saved by tenant picker or previous visit.
+    const slugFromStorage = localStorage.getItem('tenant_slug')
+    if (slugFromStorage && slugFromStorage.trim()) {
+      return slugFromStorage.trim().toLowerCase()
+    }
 
     // 5️⃣ Subdomain (e.g. neta-name.vikasdarpan.com)
     const host = window.location.hostname || ''

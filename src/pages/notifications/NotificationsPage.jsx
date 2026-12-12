@@ -142,11 +142,28 @@ export default function NotificationsPage() {
 
       const res = await NotificationsAPI.create(payload)
       const notifId = res?._id || res?.data?._id || res?.id
+      let dispatchResult
       if (notifId) {
-        await NotificationsAPI.send(notifId)
+        dispatchResult = await NotificationsAPI.send(notifId)
       }
 
-      show('Notification sent successfully!')
+      if (channel === 'push' || channel === 'both') {
+        const delivered = Number(dispatchResult?.pushTokensDispatched || 0)
+        const failed = Number(dispatchResult?.pushFailureCount || 0)
+        if (delivered === 0) {
+          show(
+            `Notification saved, but push reached 0 devices (${failed} failed). Check that the native app registered its FCM token and Firebase is active.`,
+            'error',
+          )
+        } else if (failed > 0) {
+          show(`Push reached ${delivered} device(s); ${failed} failed.`, 'error')
+        } else {
+          show(`Notification sent successfully to ${delivered} device(s).`)
+        }
+      } else {
+        show('Notification saved in the app successfully.')
+      }
+
       setTitle('')
       setMessage('')
       setTarget('all')
