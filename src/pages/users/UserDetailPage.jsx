@@ -184,6 +184,12 @@ export default function UserDetailPage() {
               ['Village/Ward', u.village || u.area?.name || u.areaId?.name || '—'],
               ['Booth', u.booth || '—'],
               ['Address', u.address || '—'],
+              ...Object.entries(u.customFields || {})
+                .filter(([key, value]) => value !== null && value !== undefined && value !== '' && !['voter_id', 'voterid'].includes(key.toLowerCase()))
+                .map(([key, value]) => [
+                  key.replace(/([A-Z])/g, ' $1').replace(/[_-]/g, ' ').replace(/^\w/, (letter) => letter.toUpperCase()),
+                  typeof value === 'object' ? JSON.stringify(value) : String(value),
+                ]),
               ['Joined', u.createdAt ? new Date(u.createdAt).toLocaleDateString('en-IN') : '—'],
             ].map(([l, v]) => (
               <div key={l} className="border-b border-gray-50 pb-2 last:border-0 last:pb-0">

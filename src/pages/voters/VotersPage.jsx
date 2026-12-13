@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
 import { Search, UserCheck, MapPin, Phone, PlusCircle, CheckCircle2, Clock, FileText, X } from 'lucide-react'
 import { VotersAPI } from '../../api/adminApis'
 
 export default function VotersPage() {
+  const navigate = useNavigate()
   const [voters, setVoters] = useState([])
   const [constituencies, setConstituencies] = useState([])
   const [loading, setLoading] = useState(true)
@@ -29,12 +31,12 @@ export default function VotersPage() {
   const fetchVoters = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await VotersAPI.list({
+      const params = {
         search: search.trim() || undefined,
-        constituency: selectedConstituency || undefined,
         page,
         limit,
-      })
+      }
+      const res = await VotersAPI.list({ ...params, constituency: selectedConstituency || undefined })
       const payload = res?.data ?? res
       setVoters(payload?.items || [])
       setConstituencies(payload?.constituencies || [])
@@ -160,7 +162,7 @@ export default function VotersPage() {
                   <th className="py-3 px-4">Guardian (S/o, W/o)</th>
                   <th className="py-3 px-4">Constituency / Booth</th>
                   <th className="py-3 px-4">Mobile</th>
-                  <th className="py-3 px-4">Work Logged</th>
+                  <th className="py-3 px-4">Record</th>
                   <th className="py-3 px-4 text-right">Action</th>
                 </tr>
               </thead>
@@ -171,31 +173,35 @@ export default function VotersPage() {
                     <td className="py-3 px-4 font-bold text-slate-900">{voter.name}</td>
                     <td className="py-3 px-4 text-xs text-slate-500">{voter.fatherOrHusbandName || '—'}</td>
                     <td className="py-3 px-4 text-slate-800">
-                      <span className="font-semibold">{voter.constituency}</span>
+                        <span className="font-semibold">{voter.constituency || voter.areaId?.name || '—'}</span>
                       <span className="text-xs text-slate-500 ml-1.5">
                         • Booth {voter.boothNumber || 'N/A'} {voter.ward ? `• ${voter.ward}` : ''}
                       </span>
                     </td>
                     <td className="py-3 px-4 text-slate-700">{voter.mobile || '—'}</td>
                     <td className="py-3 px-4">
+                      {voter.isNewlyRegistered ? (
+                        <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">New</span>
+                      ) : (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {voter.workHistory?.length || 0} works
                       </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="inline-flex items-center justify-end gap-2">
                         <button
-                          onClick={() => openVoterDrawer(voter, 'view')}
+                          onClick={() => voter.isNewlyRegistered ? navigate(`/users/${voter._id}`) : openVoterDrawer(voter, 'view')}
                           className="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold transition-colors cursor-pointer"
                         >
-                          View
+                          {voter.isNewlyRegistered ? 'View Profile' : 'View'}
                         </button>
-                        <button
+                        {!voter.isNewlyRegistered && <button
                           onClick={() => openVoterDrawer(voter, 'log')}
                           className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer"
                         >
                           Log Work
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
