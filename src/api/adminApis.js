@@ -28,7 +28,16 @@ export const getTenantSlug = () => {
       return clean
     }
 
-    // Configured tenant takes priority over stale tenant data from an older login.
+    // Keep the authenticated tenant after /login?tenant=... redirects to /dashboard.
+    if (getToken()) {
+      try {
+        const user = JSON.parse(localStorage.getItem('admin_user'))
+        const slug = user?.tenantSlug || user?.tenant?.slug
+        if (slug?.trim()) return slug.trim().toLowerCase()
+      } catch {}
+    }
+
+    // Use the configured tenant for signed-out sessions.
     if (envSlug) {
       return envSlug
     }
@@ -39,15 +48,6 @@ export const getTenantSlug = () => {
       return slugFromStorage.trim().toLowerCase()
     }
 
-    // Keep using the backend-returned tenant for authenticated requests.
-    try {
-      const savedUser = localStorage.getItem('admin_user')
-      if (savedUser) {
-        const u = JSON.parse(savedUser)
-        const userTenant = u?.tenantSlug || u?.tenant?.slug
-        if (userTenant) return userTenant.trim().toLowerCase()
-      }
-    } catch {}
 
     // 5️⃣ Subdomain (e.g. neta-name.vikasdarpan.com)
     const host = window.location.hostname || ''
@@ -80,10 +80,10 @@ const authHeader = () => {
 }
 
 // ── GENERIC FETCH HELPER ──────────────────────────────────
-async function api(method, path, body = null) {
+async function api(method, path, body = null, headers = authHeader()) {
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
-    headers: authHeader(),
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   })
   const data = await res.json().catch(() => ({}))
@@ -100,7 +100,7 @@ async function api(method, path, body = null) {
       : Array.isArray(data.message)
       ? data.message.join(', ')
       : data.message || `Request failed with status ${res.status}`
-    throw new Error(errMsg)
+    throw Object.assign(new Error(errMsg), { status: res.status })
   }
   return data
 }
@@ -140,7 +140,32 @@ export async function downloadFile(path, defaultFilename = 'download') {
 // 1. AUTH
 // =============================================================
 export const AuthAPI = {
-  adminLogin: (email, password) => api('POST', '/auth/admin/login', { email, password }),
+  adminLogin: async (email, password) => {
+    const body = { email: email.trim(), password }
+    const explicit = new URLSearchParams(window.location.search).get('tenant')?.trim()
+    if (explicit || !body.email.includes('@')) {
+      return api('POST', '/auth/admin/login', body)
+    }
+    const headers = { 'Content-Type': 'application/json' }
+    // Local development against servers that only support tenant-scoped login.
+    const routes = import.meta.env.DEV && import.meta.env.VITE_LOCAL_LOGIN_ROUTES
+    if (routes && globalThis.crypto?.subtle) {
+      const input = new TextEncoder().encode(body.email.toLowerCase())
+      const digest = await crypto.subtle.digest('SHA-256', input)
+      const key = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+      const slug = JSON.parse(routes)[key]
+      if (slug) return api('POST', '/auth/admin/login', body, { ...headers, 'x-tenant-slug': slug })
+    }
+    try {
+      return await api('POST', '/auth/admin/login-by-email', body, headers)
+    } catch (error) {
+      // Compatibility with servers still running the tenant-only login API.
+      if (error.status !== 404) throw error
+      const slug = getTenantSlug()
+      if (slug) headers['x-tenant-slug'] = slug
+      return api('POST', '/auth/admin/login', body, headers)
+    }
+  },
   superAdminLogin: (email, password) => api('POST', '/auth/super-admin/login', { email, password }),
   sendOtp: (mobile) => api('POST', '/auth/send-otp', { mobile }),
   verifyOtp: (mobile, otp) => api('POST', '/auth/verify-otp', { mobile, otp }),
