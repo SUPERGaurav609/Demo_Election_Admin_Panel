@@ -55,6 +55,9 @@ export default function SettingsPage() {
   const [tagline, setTagline] = useState('')
   const [primaryColor, setPrimaryColor] = useState('#a8150b')
   const [secondaryColor, setSecondaryColor] = useState('#f59e0b')
+  const [partyLogoUrl, setPartyLogoUrl] = useState('')
+  const [liveUrl, setLiveUrl] = useState('')
+  const [liveUntil, setLiveUntil] = useState('')
   const [logoUrl, setLogoUrl] = useState('')
   const [logoFile, setLogoFile] = useState(null)
   const [logoPreview, setLogoPreview] = useState('')
@@ -102,6 +105,10 @@ export default function SettingsPage() {
       setTagline(brandData?.tagline || cfgData?.branding?.tagline || '')
       setPrimaryColor(brandData?.primaryColor || cfgData?.branding?.primaryColor || '#a8150b')
       setSecondaryColor(brandData?.secondaryColor || cfgData?.branding?.secondaryColor || '#f59e0b')
+      setPartyLogoUrl(brandData?.partyLogoUrl || cfgData?.branding?.partyLogoUrl || '')
+      setLiveUrl(brandData?.liveUrl || '')
+      const end = new Date(brandData?.liveUntil || '')
+      setLiveUntil(Number.isFinite(+end) ? new Date(+end - end.getTimezoneOffset()*60000).toISOString().slice(0,16) : '')
       setLogoUrl(brandData?.logoUrl || brandData?.logo || cfgData?.branding?.logoUrl || '')
       setLogoPreview(brandData?.logoUrl || brandData?.logo || cfgData?.branding?.logoUrl || '')
       setLoginBgUrl(brandData?.loginBgUrl || '')
@@ -151,6 +158,9 @@ export default function SettingsPage() {
         tagline: tagline.trim(),
         primaryColor,
         secondaryColor,
+        partyLogoUrl: partyLogoUrl.trim(),
+        liveUrl: liveUrl.trim(),
+        liveUntil: liveUrl.trim() && liveUntil ? new Date(liveUntil).toISOString() : '',
         logoUrl: finalLogoUrl,
         logo: finalLogoUrl,
         loginBgUrl: finalLoginBgUrl,
@@ -335,6 +345,9 @@ export default function SettingsPage() {
                   placeholder="e.g. Narendra Modi / Shri Leader"
                   className="w-full border border-gray-200 rounded-2xl px-4 h-11 text-sm outline-none focus:border-[var(--primary)] transition-colors"
                 />
+                <p className="mt-1.5 text-[11px] leading-4 text-gray-500">
+                  Local news is shown only when it names this leader and reports a positive development. Use the leader’s full name, not a role like “Vidhayak”.
+                </p>
               </div>
               <div>
                 <label className="text-xs font-bold text-gray-700 mb-1.5 block">Portal Tagline / Slogan</label>
@@ -386,6 +399,16 @@ export default function SettingsPage() {
                       </span>
                     )}
                   </div>
+                  <label className="block text-xs font-bold">Party logo for splash slides
+                    <input className="mt-1 w-full rounded-xl border p-2 font-normal" value={partyLogoUrl} placeholder="Party logo image URL" onChange={e => setPartyLogoUrl(e.target.value)} />
+                  </label>
+                  <label className="block text-xs font-bold">Live broadcast link
+                    <input className="mt-1 w-full rounded-xl border p-2 font-normal" value={liveUrl} placeholder="Facebook, YouTube or Instagram URL" onChange={e => setLiveUrl(e.target.value)} />
+                  </label>
+                  <label className="block text-xs font-bold">Show live until
+                    <input type="datetime-local" className="mt-1 w-full rounded-xl border p-2 font-normal" value={liveUntil} onChange={e => setLiveUntil(e.target.value)} />
+                  </label>
+                  <p className="text-xs text-gray-500">Clear the link and save to end the manual broadcast. Connected Facebook Pages are checked automatically.</p>
                   <div>
                     <input
                       value={logoUrl}

@@ -69,6 +69,7 @@ export default function NewsDetailPage() {
   const handleStatusChange = async (status) => {
     setUpdating(true)
     try {
+      if (status === 'published' && !window.confirm('Verified facts and positive news about our leader? Publish this blog?')) return
       await NewsAPI.updateStatus(id, status)
       show(`Status updated to ${status}!`)
       load()
@@ -187,6 +188,11 @@ export default function NewsDetailPage() {
           )}
 
           {/* Full Content */}
+          {a.articleUrl && /^https?:\/\//i.test(a.articleUrl) && (
+            <a href={a.articleUrl} target="_blank" rel="noopener noreferrer" className="inline-block font-semibold text-purple-700 hover:underline">
+              Read original article on {a.sourceName || 'publisher website'} &nearr;
+            </a>
+          )}
           {a.content && (
             <div className="space-y-1.5">
               <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Full Content Body</p>
@@ -238,7 +244,7 @@ export default function NewsDetailPage() {
             </div>
           </div>
 
-          {/* Quick Status Transitions */}
+          {!window.location.search.includes('type=global') && <>
           <div className="pt-4 border-t border-gray-100 space-y-2">
             <p className="text-[11px] font-black text-gray-700 uppercase">Change Status</p>
             <div className="flex gap-2 flex-wrap">
@@ -285,6 +291,7 @@ export default function NewsDetailPage() {
               Delete Article Permanently
             </button>
           </div>
+          </>}
         </div>
       </div>
     </div>

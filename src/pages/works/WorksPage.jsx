@@ -14,8 +14,12 @@ import {
   Check,
   X as CloseIcon,
   Sparkles,
+  Download,
 } from 'lucide-react'
-import { WorksAPI, AreasAPI } from '../../api/adminApis'
+import { WorksAPI, AreasAPI, canManageWorkPdf, canViewWorkPdfActivity } from '../../api/adminApis'
+import PdfToggle from './PdfToggle'
+import DownloadLocationMap from '../../components/DownloadLocationMap'
+import WorkDates, { workDates, displayDate } from './WorkDates'
 import { Skeleton, ApiError } from '../../hooks/useFetch.jsx'
 import { confirmDialog } from '../../utils/sweetAlert'
 
@@ -58,9 +62,104 @@ const resolveImageUrl = (url) => {
   return `${baseUrl}${url.startsWith('/') ? '' : '/'}${url}`
 }
 
+function PdfDownloadsTab({ onOpenWork }) {
+  const [page, setPage] = useState(1)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [data, setData] = useState({ total: 0, items: [] })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const limit = 25
+
+  useEffect(() => {
+    let active = true
+    async function loadDownloads() {
+      try {
+        const [response, globalRes] = await Promise.all([
+          WorksAPI.pdfRequestsAll({ page, limit }),
+          WorksAPI.getPdfDownloads().catch(() => null),
+        ])
+        const result = response?.data ?? response
+        const globalList = Array.isArray(globalRes?.data) ? globalRes.data : (Array.isArray(globalRes) ? globalRes : [])
+        const mappedGlobal = globalList.map(g => ({
+          ...g,
+          workTitle: `Work Report (${g.filterCategory || 'All'} • ${g.recordCount || 0} records)`,
+          applicantName: g.userName || 'Citizen',
+          applicantMobile: g.userMobile || '',
+          livePhotoUrl: g.photoUrl || '',
+          locationText: g.latitude && g.longitude ? `${g.latitude}, ${g.longitude}` : (g.address || ''),
+        }))
+        const combined = [...mappedGlobal, ...(result?.items || [])]
+        if (active) {
+          setData({ total: (result?.total || 0) + mappedGlobal.length, items: combined })
+          setError('')
+        }
+      } catch (err) {
+        if (active) setError(err.message || 'PDF download history load nahi hui')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    loadDownloads()
+    const timer = window.setInterval(loadDownloads, 15000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [page, refreshKey])
+
+  return (
+    <section className="space-y-4 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="mr-auto">
+          <h2 className="text-base font-black text-gray-900">Work PDF downloads</h2>
+          <p className="text-xs text-gray-500">Total downloads: {data.total} · Latest activity refreshes automatically</p>
+        </div>
+        <div className="rounded-xl bg-purple-50 px-4 py-2 text-center">
+          <p className="text-lg font-black text-purple-700">{data.items.length}</p>
+          <p className="text-[10px] text-purple-600">Shown on this page</p>
+        </div>
+        <button type="button" onClick={() => { setLoading(true); setRefreshKey(value => value + 1) }}
+          className="rounded-xl border border-gray-200 px-3 py-2 text-xs font-bold text-gray-700">Refresh</button>
+      </div>
+      {error ? <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[980px] text-left text-xs">
+          <thead className="bg-gray-50 text-gray-600"><tr>
+            {['Downloaded by', 'Mobile', 'Voter ID', 'Work', 'Category / Area', 'Downloaded at', 'Location', 'Photo', 'Details'].map(label =>
+              <th key={label} className="p-3 font-bold whitespace-nowrap">{label}</th>)}
+          </tr></thead>
+          <tbody>{data.items.map(row => <tr key={row._id} className="border-t border-gray-100 whitespace-nowrap">
+            <td className="p-3 font-semibold text-gray-900">{row.userName || row.applicantName || 'Citizen'}</td>
+            <td className="p-3">{row.mobile || row.applicantMobile || '—'}</td>
+            <td className="p-3 font-mono font-bold">{row.epic || '—'}</td>
+            <td className="p-3">{row.workTitle || 'Development work'}</td>
+            <td className="p-3">{row.category || row.filterCategory || '—'} • <span className="text-gray-500">{row.areaName || '—'}</span></td>
+            <td className="p-3">{new Date(row.issuedAt || row.createdAt).toLocaleString('en-IN')}</td>
+            <td className="p-3"><DownloadLocationMap latitude={row.latitude} longitude={row.longitude} accuracyMeters={row.locationAccuracyMeters} locationName={row.locationName} formattedAddress={row.formattedAddress || row.locationText} /></td>
+            <td className="p-3">{row.verificationCapturedAt || row.livePhotoUrl ? 'Uploaded' : '—'}</td>
+            <td className="p-3"><button type="button" onClick={() => onOpenWork(row.workId)}
+              className="rounded-lg bg-purple-700 px-3 py-1.5 font-bold text-white">View work</button></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {!loading && !error && !data.items.length && <p className="py-8 text-center text-sm text-gray-500">Abhi koi work PDF download nahi hua.</p>}
+      {loading && !data.items.length && <p className="py-6 text-center text-sm text-gray-500">Download history load ho rahi hai...</p>}
+      <div className="flex items-center justify-between border-t border-gray-100 pt-3 text-xs text-gray-500">
+        <span>{data.total ? `Showing ${(page - 1) * limit + 1}–${Math.min(page * limit, data.total)} of ${data.total}` : '0 downloads'}</span>
+        <div className="flex gap-2">
+          <button type="button" disabled={page <= 1} onClick={() => setPage(value => Math.max(1, value - 1))} className="rounded-lg border px-3 py-1.5 font-semibold disabled:opacity-40">Previous</button>
+          <button type="button" disabled={page * limit >= data.total} onClick={() => setPage(value => value + 1)} className="rounded-lg border px-3 py-1.5 font-semibold disabled:opacity-40">Next</button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export default function WorksPage() {
   const navigate = useNavigate()
   const [items, setItems] = useState([])
+  const [pdfCounts, setPdfCounts] = useState(null)
+  const managePdf = canManageWorkPdf()
+  const [savingPdf, setSavingPdf] = useState(false)
+  const allEnabled = !!pdfCounts?.total && pdfCounts.enabled === pdfCounts.total
+  const mixed = pdfCounts?.enabled > 0 && !allEnabled
   const [stats, setStats] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [areas, setAreas] = useState([])
@@ -90,6 +189,7 @@ export default function WorksPage() {
   const [editingCategoryName, setEditingCategoryName] = useState('')
   const [areaTreeData, setAreaTreeData] = useState({ levels: [], tree: [] })
   const [selectedAreas, setSelectedAreas] = useState({})
+  const [activeTab, setActiveTab] = useState('works')
 
   // Flatten area tree to simple list for dropdown
   const flattenAreas = (nodes, result = []) => {
@@ -117,12 +217,14 @@ export default function WorksPage() {
         }
       } catch {}
       const statsParams = params.category ? { category: params.category } : undefined
-      const [res, st, arRes, allWorksRes] = await Promise.all([
+      const [res, st, arRes, allWorksRes, pdfRes] = await Promise.all([
         WorksAPI.getAll(params),
         WorksAPI.getStats(statsParams).catch(() => null),
         AreasAPI.getTree().catch(() => null),
         WorksAPI.getAll({ page: 1, limit: 500 }).catch(() => null),
+        canManageWorkPdf() ? WorksAPI.pdfSummary().catch(err => ({ error: err.message })) : null,
       ])
+      setPdfCounts(pdfRes?.data ?? pdfRes)
 
       // 1. Works list
       const rawData = res?.data ?? res
@@ -395,6 +497,7 @@ export default function WorksPage() {
 
       const payload = {
         title: form.title.trim(),
+        ...workDates(form),
         category: catVal,
         description: form.description?.trim() || null,
         status: form.status || 'upcoming',
@@ -447,6 +550,19 @@ export default function WorksPage() {
     }
   }
 
+  const setAllPdf = async enabled => {
+    setSavingPdf(true)
+    try {
+      await WorksAPI.setPdfEnabled('all', enabled)
+      toast.success(enabled ? 'PDF requests enabled for all works' : 'Citizen PDF downloads disabled for all works')
+      await load()
+    } catch (err) {
+      toast.error(err.message)
+    } finally {
+      setSavingPdf(false)
+    }
+  }
+
   const openEdit = (w, e) => {
     e.stopPropagation()
     const targetAreaId = w.areaId?._id || w.areaId || w.area?._id || ''
@@ -461,6 +577,7 @@ export default function WorksPage() {
       areaId: targetAreaId,
       budget: w.budget || '',
       location: w.location || '',
+      complaintDate: w.complaintDate, startDate: w.startDate, endDate: w.endDate,
       isPublished: w.isPublished !== false,
       images: Array.isArray(w.images) ? w.images : [],
       beforeAfter: {
@@ -475,6 +592,13 @@ export default function WorksPage() {
 
   return (
     <div className="space-y-4">
+      {canViewWorkPdfActivity() && <div className="flex gap-2 border-b border-gray-200 pb-2">
+        <button type="button" onClick={() => setActiveTab('works')}
+          className={`rounded-xl px-4 py-2 text-sm font-bold ${activeTab === 'works' ? 'bg-purple-700 text-white' : 'bg-white text-gray-600'}`}>Works</button>
+        <button type="button" onClick={() => setActiveTab('downloads')}
+          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold ${activeTab === 'downloads' ? 'bg-purple-700 text-white' : 'bg-white text-gray-600'}`}><Download className="h-4 w-4"/>PDF Downloads</button>
+      </div>}
+      {activeTab === 'downloads' ? <PdfDownloadsTab onOpenWork={id => id && navigate(`/works/${id}`)} /> : <>
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-xl font-black text-gray-900">Development Works</h1>
@@ -486,6 +610,32 @@ export default function WorksPage() {
           Add Work
         </button>
       </div>
+
+      {managePdf && <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white px-4 py-3 shadow-sm">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-sm font-bold text-gray-900">PDF download · All works</h2>
+          <p className="mt-0.5 text-xs text-gray-500" role="status">
+            {pdfCounts?.error || (pdfCounts
+              ? `${pdfCounts.enabled} of ${pdfCounts.total} enabled · Verification logged, download immediate`
+              : 'Checking PDF settings...')}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          {mixed && <button type="button" disabled={savingPdf || loading}
+            onClick={() => setAllPdf(false)} className="text-xs font-semibold text-gray-600 underline">Disable all</button>}
+          <button type="button" role="checkbox" aria-label="PDF download for all existing works"
+            aria-checked={mixed ? 'mixed' : allEnabled}
+            disabled={!pdfCounts?.total || savingPdf || loading}
+            onClick={() => setAllPdf(!allEnabled)}
+            className="flex cursor-pointer items-center gap-2 py-2 text-xs font-bold disabled:cursor-default disabled:opacity-50">
+            <span className={'flex h-6 w-11 items-center rounded-full p-0.5 ' +
+              (allEnabled ? 'justify-end bg-emerald-600' : mixed ? 'justify-center bg-amber-500' : 'justify-start bg-gray-400')}>
+              <span className="h-5 w-5 rounded-full bg-white shadow-sm" />
+            </span>
+            {savingPdf ? 'Saving...' : mixed ? 'Enable all' : allEnabled ? 'ON' : pdfCounts?.error ? 'Unavailable' : 'OFF'}
+          </button>
+        </div>
+      </section>}
 
       {/* Stats */}
       {stats && (
@@ -728,6 +878,7 @@ export default function WorksPage() {
                   className="w-full border border-gray-200 rounded-2xl px-4 h-11 text-sm outline-none focus:border-[var(--primary)]" />
               </div>
 
+              <WorkDates key={editId || 'new'} form={form} setForm={setForm} id={editId} />
               {/* Location & Status */}
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -975,6 +1126,17 @@ export default function WorksPage() {
                         </span>
                       )}
                     </div>
+                    {(w.complaintDate || w.startDate || w.endDate) && (
+                      <div className="mt-2 flex flex-wrap gap-x-3 text-[11px] text-gray-600">
+                        {w.complaintDate && <span>Received {displayDate(w.complaintDate)}</span>}
+                        <span>Start {displayDate(w.startDate)}</span><span>End {displayDate(w.endDate)}</span>
+                      </div>
+                    )}
+                    {managePdf && <PdfToggle work={w} disabled={savingPdf} onChange={pdfEnabled => {
+                      setItems(list => list.map(item => item._id === w._id ? { ...item, pdfEnabled } : item))
+                      setPdfCounts(prev => prev && !prev.error
+                        ? { ...prev, enabled: prev.enabled + (pdfEnabled ? 1 : -1) } : prev)
+                    }} />}
                   </div>
 
                   <div className="flex flex-col gap-1.5 shrink-0 items-end" onClick={e => e.stopPropagation()}>
@@ -1030,6 +1192,7 @@ export default function WorksPage() {
           )}
         </>
       )}
+      </>}
     </div>
   )
 }

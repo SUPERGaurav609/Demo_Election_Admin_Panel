@@ -153,3 +153,7 @@
 .tox .tox-dialog {
     z-index: 100000 !important;
 }
+
+button, [role="button"], select {
+  cursor: pointer;
+}

@@ -64,9 +64,7 @@ export default function VolunteersPage() {
     try { await VolunteerTasksAPI.remove(id); show('Task deleted!'); load() } catch (e) { show(e.message, 'error') }
   }
 
-  const filteredItems = tab === 'applications'
-    ? items.filter(v => v.status === 'pending')
-    : items.filter(v => v.status !== 'pending')
+  const filteredItems = items
 
   return (
     <div className="space-y-4">
@@ -84,7 +82,7 @@ export default function VolunteersPage() {
       </div>
 
       <div className="flex gap-1 bg-gray-100 p-1 rounded-2xl w-fit">
-        {['volunteers', 'applications', 'tasks'].map(t => (
+        {['volunteers', 'tasks'].map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={`px-3 py-1.5 text-xs font-bold rounded-xl capitalize transition-all ${tab === t ? 'text-white shadow-sm' : 'text-gray-500'}`}
             style={tab === t ? { background: 'var(--primary)' } : {}}>{t}</button>

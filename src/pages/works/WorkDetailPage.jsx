@@ -11,7 +11,10 @@ import {
   Image,
   Edit
 } from 'lucide-react'
-import { WorksAPI, AreasAPI } from '../../api/adminApis'
+import { WorksAPI, AreasAPI, canManageWorkPdf, canViewWorkPdfActivity } from '../../api/adminApis'
+import PdfToggle from './PdfToggle'
+import DownloadLocationMap from '../../components/DownloadLocationMap'
+import WorkDates, { workDates, displayDate, ComplaintLink } from './WorkDates'
 import { Skeleton, ApiError } from '../../hooks/useFetch.jsx'
 
 const statusConfig = {
@@ -28,6 +31,65 @@ const resolveImageUrl = (url) => {
   if (url.startsWith('http://') || url.startsWith('https://')) return url
   const baseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001'
   return `${baseUrl}${url.startsWith('/') ? '' : '/'}${url}`
+}
+
+function PdfAccess({ id, work, onChange }) {
+  const [rows, setRows] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function loadRequests() {
+    setBusy(true)
+    try {
+      const res = await WorksAPI.pdfRequests(id)
+      setRows(res.data ?? res)
+      setError('')
+    } catch (err) { setError(err.message) }
+    finally { setBusy(false) }
+  }
+  useEffect(() => {
+    loadRequests()
+    const timer = window.setInterval(loadRequests, 15000)
+    return () => window.clearInterval(timer)
+  }, [id])
+  async function download() {
+    setBusy(true)
+    try {
+      const res = await WorksAPI.downloadPdf(id)
+      const link = document.createElement('a')
+      link.href = 'data:application/pdf;base64,' + (res.data ?? res).pdf
+      link.download = 'work-' + id + '.pdf'
+      link.click()
+    } catch (err) { toast.error(err.message) }
+    finally { setBusy(false) }
+  }
+  return (
+    <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="mr-auto text-sm font-bold">PDF download activity</h2>
+        {canManageWorkPdf() && <PdfToggle work={work} onChange={onChange} />}
+        <button className="text-xs font-semibold" disabled={busy} onClick={loadRequests}>Refresh</button>
+        {canManageWorkPdf() && !error && <button className="rounded-xl bg-slate-900 px-4 py-2 text-xs text-white" disabled={busy} onClick={download}>Download PDF</button>}
+      </div>
+      <p className="my-2 text-xs text-gray-500">Citizen downloads are released immediately when PDF access is enabled. Requester, category, area, location and live photo details are recorded here.</p>
+      {error ? <p role="alert">{error}</p> : !rows.length ? <p className="text-sm">{busy ? 'Loading...' : 'No PDF requests yet.'}</p> :
+        <div className="max-h-80 overflow-auto">
+          <table className="w-full min-w-[900px] text-left text-xs">
+            <thead className="sticky top-0 bg-gray-50"><tr>{['Requester', 'Mobile', 'Voter ID', 'Category / Area', 'Download time', 'Location', 'Live photo'].map(label => <th key={label} className="p-2">{label}</th>)}</tr></thead>
+            <tbody>{rows.map(row => <tr key={row._id} className="border-t border-gray-100">
+              <td className="p-2 font-semibold">{row.userName || 'Citizen'}</td>
+              <td className="p-2">{row.mobile || '—'}</td>
+              <td className="p-2 font-mono font-bold">{row.epic || '—'}</td>
+              <td className="p-2">{row.category || work.category || '—'}<br/><span className="text-gray-500">{row.areaName || '—'}</span></td>
+              <td className="p-2">{row.issuedAt ? new Date(row.issuedAt).toLocaleString('en-IN') : 'Downloading'}</td>
+              <td className="p-2"><DownloadLocationMap latitude={row.latitude} longitude={row.longitude} accuracyMeters={row.locationAccuracyMeters} locationName={row.locationName} formattedAddress={row.formattedAddress} /></td>
+              <td className="p-2">{row.livePhotoData
+                ? <a href={row.livePhotoData} target="_blank" rel="noreferrer"><img src={row.livePhotoData} alt="Download verification" className="h-14 w-14 rounded-lg object-cover" /></a>
+                : '—'}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+    </section>
+  )
 }
 
 export default function WorkDetailPage() {
@@ -87,6 +149,7 @@ export default function WorkDetailPage() {
       areaId: work?.areaId?._id || work?.areaId || work?.area?._id || '',
       budget: work?.budget || '',
       location: work?.location || '',
+      complaintDate: work?.complaintDate, startDate: work?.startDate, endDate: work?.endDate,
       description: work?.description || '',
       status: work?.status || 'upcoming',
       isPublished: work?.isPublished !== false,
@@ -173,6 +236,7 @@ export default function WorkDetailPage() {
     try {
       const payload = {
         title: editForm.title.trim(),
+        ...workDates(editForm),
         category: editForm.category.trim(),
         description: editForm.description?.trim() || null,
         status: editForm.status || 'upcoming',
@@ -220,6 +284,7 @@ export default function WorkDetailPage() {
         </button>
       </div>
 
+      {canViewWorkPdfActivity() && <PdfAccess key={id} id={id} work={w} onChange={pdfEnabled => setWork(prev => ({ ...prev, pdfEnabled }))} />}
       {/* Header */}
       <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
         <div className="p-5 flex items-center gap-3.5" style={{background:`linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 70%, #000))`}}>
@@ -239,6 +304,10 @@ export default function WorkDetailPage() {
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
             {[
               ['Area / Ward',  w.areaId?.name || w.area?.name || 'All Area'],
+              ...(w.complaintDate ? [['Linked complaint', <ComplaintLink id={id} />],
+                ['Complaint received', displayDate(w.complaintDate)]] : []),
+              ['Work start date', displayDate(w.startDate)],
+              ['Work end date', displayDate(w.endDate)],
               ['Category',     w.category   || '—'],
               ['Budget',       w.budget     || '—'],
               ['Status',       w.status     || '—'],
@@ -404,6 +473,7 @@ export default function WorkDetailPage() {
                 </div>
               </div>
 
+              <WorkDates form={editForm} setForm={setEditForm} id={id} />
               {/* Location & Status */}
               <div className="grid grid-cols-2 gap-3">
                 <div>

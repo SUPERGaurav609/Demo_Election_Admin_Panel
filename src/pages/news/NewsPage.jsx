@@ -84,11 +84,14 @@ export default function NewsPage() {
   const fileInputRef = useRef(null)
 
   // List & Filter States
-  const [tab, setTab] = useState('all') // 'all' | 'published' | 'draft' | 'scheduled' | 'archived'
+  const requestId = useRef(0)
+  const [areaNames,setAreaNames] = useState([])
+  const [tab, setTab] = useState('global') // 'all' | 'published' | 'draft' | 'scheduled' | 'archived'
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [items, setItems] = useState([])
+  const [loadedTab, setLoadedTab] = useState(null)
   const [globalCategories, setGlobalCategories] = useState([])
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -118,6 +121,7 @@ export default function NewsPage() {
 
   // Load news list & stats from backend
   const load = useCallback(async ({ quiet = false } = {}) => {
+    const current = ++requestId.current
     if (!quiet) setLoading(true)
     setError(null)
     try {
@@ -130,25 +134,34 @@ export default function NewsPage() {
       if (tab === 'global') {
         const gParams = { page, limit }
         if (categoryFilter && categoryFilter !== 'all') gParams.category = categoryFilter
-        if (searchQuery) gParams.q = searchQuery
+        let tenantArea = ''
+        try {
+          const t = JSON.parse(localStorage.getItem('app_tenant') || '{}')
+          tenantArea = t?.constituency || t?.district || t?.state || ''
+        } catch {}
+        if (searchQuery || tenantArea) gParams.q = searchQuery || tenantArea
         const [globalRes, stRes] = await Promise.all([
           NewsAPI.getGlobal(gParams),
           NewsAPI.getStats().catch(() => null),
         ])
+        if (current !== requestId.current) return
         st = stRes
         data = globalRes?.data ?? globalRes
         newsList = Array.isArray(data?.items) ? data.items : []
-        setGlobalTotal(data?.total ?? newsList.length)
+        setAreaNames(data?.areaNames || [])
+        setGlobalTotal(data?.liveTotal ?? data?.total ?? 0)
       } else {
         const [res, stRes, gRes] = await Promise.all([
           NewsAPI.getAllAdmin(params),
           NewsAPI.getStats().catch(() => null),
           NewsAPI.getGlobal({ page: 1, limit: 1 }).catch(() => null),
         ])
+        if (current !== requestId.current) return
         st = stRes
         const gData = gRes?.data ?? gRes
-        if (typeof gData?.total === 'number') setGlobalTotal(gData.total)
-        data = res?.data ?? res
+        setGlobalTotal(gData?.liveTotal ?? gData?.total ?? 0)
+        setAreaNames(gData?.areaNames || [])
+        data = res?.meta ? res : (res?.data ?? res)
         newsList = Array.isArray(data?.items)
           ? data.items
           : Array.isArray(data?.news)
@@ -160,13 +173,14 @@ export default function NewsPage() {
           : []
       }
 
+      setLoadedTab(tab)
       setItems(newsList)
       setTotal(data?.total ?? data?.meta?.total ?? newsList.length)
       setStats(st?.data ?? st)
     } catch (e) {
-      setError(e.message || 'Failed to load news')
+      if (current === requestId.current) setError(e.message || 'Failed to load news')
     } finally {
-      if (!quiet) setLoading(false)
+      if (current === requestId.current) setLoading(false)
     }
   }, [tab, categoryFilter, searchQuery, page])
 
@@ -213,7 +227,7 @@ export default function NewsPage() {
       isFeatured: !!item.isFeatured,
       allowSharing: item.allowSharing !== false,
       scheduledPublishDate: item.scheduledPublishDate
-        ? new Date(item.scheduledPublishDate).toISOString().slice(0, 16)
+        ? new Date(Date.parse(item.scheduledPublishDate) - new Date(item.scheduledPublishDate).getTimezoneOffset() * 60000).toISOString().slice(0, 16)
         : '',
     })
     setPreviewUrl(img ? resolveImageUrl(img) : '')
@@ -275,6 +289,7 @@ export default function NewsPage() {
       return
     }
 
+    if (form.status === 'published' && !window.confirm('Confirm this blog contains verified, positive news about your leader and is ready to publish.')) return
     setSaving(true)
     try {
       const payload = {
@@ -283,6 +298,7 @@ export default function NewsPage() {
         content: form.content,
         category: form.category,
         status: form.status,
+        leaderReviewed: form.status === 'published',
         coverImageUrl: form.coverImageUrl.trim() || undefined,
         isFeatured: Boolean(form.isFeatured),
         allowSharing: Boolean(form.allowSharing),
@@ -311,7 +327,7 @@ export default function NewsPage() {
         successAlert('Updated!', 'Blog / News article updated successfully.')
       } else {
         await NewsAPI.create(payload)
-        successAlert('Created!', 'Blog / News article published successfully.')
+        successAlert('Created!', 'Blog / News article saved successfully.')
       }
 
       setShowForm(false)
@@ -319,7 +335,12 @@ export default function NewsPage() {
       setForm(EMPTY_FORM)
       setPreviewUrl('')
       setImageError(false)
-      load()
+      setTab('all')
+      setPage(1)
+      setCategoryFilter('all')
+      setSearch('')
+      setSearchQuery('')
+      if (tab === 'all' && page === 1 && categoryFilter === 'all' && !searchQuery) load()
     } catch (e) {
       errorAlert('Save Failed', e.message || 'Failed to save article')
     } finally {
@@ -327,9 +348,32 @@ export default function NewsPage() {
     }
   }
 
+  const [changing, setChanging] = useState({})
+  const toggleVisibility = async (item, live, enabled) => {
+    const id = item._id
+    setChanging(previous => ({ ...previous, [id]: true }))
+    try {
+      if (live) {
+        await NewsAPI.setPaused(id, enabled)
+        setItems(rows => rows.map(row => row._id === id
+          ? { ...row, isHidden: enabled, status: enabled ? 'paused' : 'published' }
+          : row))
+        setGlobalTotal(count => Math.max(0, count + (enabled ? -1 : 1)))
+        show(enabled ? 'News paused' : 'News resumed')
+      } else {
+        await handleStatusChange(id, enabled ? 'archived' : 'published')
+      }
+    } catch (error) {
+      show(error.message || 'Could not change visibility', 'error')
+    } finally {
+      setChanging(previous => ({ ...previous, [id]: false }))
+    }
+  }
+
   // Quick Status Transition
   const handleStatusChange = async (id, status) => {
     try {
+      if (status === 'published' && !window.confirm('Publish this verified, positive leader article?')) return
       await NewsAPI.updateStatus(id, status)
       show(`Status changed to ${status}!`)
       load()
@@ -380,7 +424,7 @@ export default function NewsPage() {
           className="btn-primary flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold shadow-sm cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          Create Blog / News
+          Add Blog / News
         </button>
       </div>
 
@@ -391,8 +435,8 @@ export default function NewsPage() {
             <Newspaper className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-lg font-black text-gray-900">{stats?.total ?? total}</p>
-            <p className="text-[10px] font-bold text-gray-400 uppercase">Total Articles</p>
+            <p className="text-lg font-black text-gray-900">{stats?.total ?? 0}</p>
+            <p className="text-[10px] font-bold text-gray-400 uppercase">Total Blogs</p>
           </div>
         </div>
 
@@ -402,7 +446,7 @@ export default function NewsPage() {
           </div>
           <div>
             <p className="text-lg font-black text-green-600">{stats?.published ?? 0}</p>
-            <p className="text-[10px] font-bold text-gray-400 uppercase">Published Live</p>
+            <p className="text-[10px] font-bold text-gray-400 uppercase">Published Blogs</p>
           </div>
         </div>
 
@@ -417,7 +461,7 @@ export default function NewsPage() {
         </div>
 
         <div
-          onClick={() => { setTab('global'); setPage(1); }}
+          onClick={() => { setTab('global'); setCategoryFilter('all'); setPage(1); }}
           className="bg-white rounded-2xl p-3.5 border border-emerald-100 shadow-xs flex items-center gap-3 cursor-pointer hover:border-emerald-300 transition-all"
         >
           <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -429,6 +473,7 @@ export default function NewsPage() {
               <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse inline-block" />
               Live News
             </p>
+            <p className="max-w-44 truncate text-xs text-emerald-700" title={areaNames.join(', ')}>{areaNames.join(', ') || 'No linked area'}</p>
           </div>
         </div>
       </div>
@@ -493,7 +538,7 @@ export default function NewsPage() {
         {/* Status Filter Tabs */}
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-gray-50">
           {[
-            { id: 'all', label: 'All Articles' },
+            { id: 'all', label: 'All Blogs' },
             { id: 'published', label: 'Published' },
             { id: 'draft', label: 'Drafts' },
             { id: 'scheduled', label: 'Scheduled' },
@@ -875,174 +920,75 @@ export default function NewsPage() {
       )}
 
       {/* ── ARTICLES LIST ── */}
-      {loading ? (
+      {loading || (!error && loadedTab !== tab) ? (
         <Skeleton rows={6} />
       ) : error ? (
         <ApiError message={error} onRetry={load} />
       ) : (
         <>
-          <div className="space-y-3">
-            {items.map((item) => {
-              const cover = resolveImageUrl(item.coverImageUrl || item.featuredImage)
-              const statusClass = statusColor[item.status?.toLowerCase()] || statusColor.draft
-              const tagList = Array.isArray(item.tags) ? item.tags : []
-
-              return (
-                <div
-                  key={item._id}
-                  className="bg-white rounded-2xl border border-gray-100 shadow-xs p-4 hover:shadow-md transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-                >
-                  {/* Left: Thumbnail & Details */}
-                  <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                    {/* Thumbnail Image */}
-                    <div
-                      onClick={() => navigate(`/news/${item._id}${tab === 'global' ? '?type=global' : ''}`)}
-                      className="w-20 h-20 rounded-2xl bg-gray-100 shrink-0 overflow-hidden border border-gray-100 flex items-center justify-center cursor-pointer relative"
-                    >
-                      {cover ? (
-                        <img
-                          src={cover}
-                          alt={item.title}
-                          className="w-full h-full object-cover hover:scale-105 transition-transform"
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none'
-                            const parent = e.currentTarget.parentElement
-                            if (parent) {
-                              const fallback = parent.querySelector('.news-thumb-fallback')
-                              if (fallback) fallback.style.display = 'flex'
-                            }
-                          }}
-                        />
-                      ) : null}
-                      <div
-                        className="news-thumb-fallback w-full h-full items-center justify-center text-gray-300"
-                        style={{ display: cover ? 'none' : 'flex' }}
-                      >
-                        <Newspaper className="w-8 h-8" />
-                      </div>
-                      {item.isFeatured && (
-                        <span className="absolute top-1 left-1 bg-amber-500 text-white p-0.5 rounded-md shadow-xs">
-                          <Star className="w-3 h-3 fill-white" />
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Meta & Title */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-gray-100 text-gray-700">
-                          {item.category || 'Blog'}
-                        </span>
-                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md border ${statusClass}`}>
-                          {item.status}
-                        </span>
-                        {item.viewsCount > 0 && (
-                          <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <Eye className="w-3 h-3" /> {item.viewsCount.toLocaleString()}
-                          </span>
-                        )}
-                      </div>
-
-                      <h3
-                        onClick={() => navigate(`/news/${item._id}${tab === 'global' ? '?type=global' : ''}`)}
-                        className="text-sm font-black text-gray-900 leading-snug line-clamp-1 hover:text-[var(--primary)] cursor-pointer transition-colors"
-                      >
-                        {item.title}
-                      </h3>
-
-                      <p className="text-xs text-gray-500 line-clamp-1 mt-0.5">
-                        {item.shortDescription || item.summary || item.description || 'No summary provided.'}
-                      </p>
-
-                      <div className="flex items-center gap-3 text-[10px] text-gray-400 mt-2 flex-wrap font-semibold">
-                        <span className="flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
-                          {item.publishDate || item.publishedAt
-                            ? new Date(item.publishDate || item.publishedAt).toLocaleDateString('en-IN')
-                            : item.createdAt
-                            ? new Date(item.createdAt).toLocaleDateString('en-IN')
-                            : '—'}
-                        </span>
-
-                        {item.author?.name && (
-                          <span className="flex items-center gap-1">
-                            <User className="w-3 h-3" />
-                            {item.author.name}
-                          </span>
-                        )}
-
-                        {tagList.slice(0, 3).map((tg) => (
-                          <span key={tg} className="text-gray-500 bg-gray-50 px-1.5 py-0.2 rounded font-medium">
-                            #{tg}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right: Quick Actions */}
-                  <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                    {item.status === 'draft' && (
-                      <button
-                        onClick={() => handleStatusChange(item._id, 'published')}
-                        className="text-[11px] font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1"
-                        title="Publish Live"
-                      >
-                        <CheckCircle2 className="w-3 h-3" />
-                        Publish
-                      </button>
-                    )}
-
-                    {item.status === 'published' && (
-                      <button
-                        onClick={() => handleStatusChange(item._id, 'archived')}
-                        className="text-[11px] font-bold text-gray-600 bg-gray-50 hover:bg-gray-100 border border-gray-200 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1"
-                        title="Archive"
-                      >
-                        <Archive className="w-3 h-3" />
-                        Archive
-                      </button>
-                    )}
-
-                    <button
-                      onClick={() => openEdit(item)}
-                      className="p-1.5 text-blue-600 hover:bg-blue-50 border border-transparent hover:border-blue-200 rounded-xl transition-all cursor-pointer"
-                      title="Edit Article"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      onClick={() => handleDelete(item._id, item.title)}
-                      className="p-1.5 text-red-500 hover:bg-red-50 border border-transparent hover:border-red-200 rounded-xl transition-all cursor-pointer"
-                      title="Delete Article"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-
-          {items.length === 0 && (
-            <div className="bg-white rounded-3xl p-12 text-center border border-gray-100 flex flex-col items-center">
-              <div className="w-16 h-16 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mb-3">
-                <Newspaper className="w-8 h-8" />
-              </div>
-              <p className="text-sm font-bold text-gray-700">No blog or news articles found</p>
-              <p className="text-xs text-gray-400 mt-1 max-w-sm">
-                Click the "+ Create Blog / News" button above to publish your first press release, news article or campaign update.
-              </p>
-              <button
-                onClick={openCreate}
-                className="btn-primary mt-4 text-xs font-bold px-4 py-2 cursor-pointer"
-              >
-                + Create First Article
-              </button>
+          <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+              <h2 className="font-bold text-gray-900">{tab === 'global' ? 'Local live news' : 'Blog articles'} <span className="ml-1 text-sm text-gray-500">({total})</span></h2>
+              {tab === 'global' && <span className="text-xs text-gray-600">{areaNames.join(', ') || 'No active area'} &middot; Auto-refresh every minute</span>}
             </div>
-          )}
-
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[920px] table-fixed whitespace-nowrap text-left text-sm">
+                <colgroup>
+                  <col className="w-12" /><col /><col className="w-32" />
+                  <col className="w-24" /><col className="w-28" />
+                  <col className={tab === 'global' ? 'w-48' : 'w-64'} />
+                </colgroup>
+                <thead className="border-y border-gray-100 bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
+                  <tr>{['#','Headline',tab === 'global' ? 'Area' : 'Category','Status','Date','Actions'].map(label =>
+                    <th key={label} className="px-3 py-3 font-semibold">{label}</th>)}</tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {items.map((item,index)=>{
+                    const live = tab === 'global'
+                    const cover = resolveImageUrl(item.coverImageUrl || item.featuredImage || item.imageUrl)
+                    const date = item.publishDate || item.publishedAt || item.createdAt
+                    const enabled = live ? !item.isHidden : item.status === 'published'
+                    const status = live ? (enabled ? 'Live' : 'Paused') : item.status
+                    const action = enabled ? 'Pause' : live || item.status === 'archived' ? 'Resume' : 'Publish'
+                    const area = live ? areaNames.join(', ') : item.category || 'Blog'
+                    const view = () => navigate('/news/'+item._id+(live?'?type=global':''))
+                    return <tr key={item._id} className="hover:bg-purple-50/40">
+                      <td className="px-3 py-3 text-xs tabular-nums text-gray-400">{(page-1)*limit+index+1}</td>
+                      <td className="px-3 py-2">
+                        <button title={item.title} className="flex w-full items-center gap-2 text-left font-semibold text-gray-900 hover:text-purple-700" onClick={view}>
+                          {cover && <img className="h-8 w-10 shrink-0 rounded-md object-cover" loading="lazy" src={cover} alt="" onError={e=>{e.currentTarget.hidden=true}} />}
+                          <span className="truncate">{item.title}</span>
+                        </button>
+                      </td>
+                      <td title={area} className="truncate px-3 py-3 text-xs text-gray-600">{area}</td>
+                      <td className="px-3 py-3"><span className={'rounded-full border px-2 py-1 text-xs font-semibold capitalize '+(live ? enabled ? statusColor.published : 'bg-amber-50 border-amber-200 text-amber-700' : statusColor[status] || statusColor.draft)}>{status}</span></td>
+                      <td className="px-3 py-3 text-xs text-gray-600">{date && new Date(date).toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</td>
+                      <td className="px-3 py-2">
+                        <div className="flex items-center gap-3 text-xs font-semibold">
+                          <button onClick={view} className="inline-flex items-center gap-1 rounded-lg border border-purple-200 px-2 py-1.5 text-purple-700 hover:bg-purple-50">
+                            <Eye size={14} /> View
+                          </button>
+                          <button role="switch" aria-checked={enabled} aria-label={'Visibility: '+item.title} title={action}
+                            disabled={changing[item._id]} onClick={()=>toggleVisibility(item,live,enabled)}
+                            className="inline-flex items-center gap-1.5 text-gray-600 disabled:opacity-50">
+                            <span className={'flex h-5 w-9 items-center rounded-full p-0.5 '+(enabled ? 'bg-emerald-600' : 'bg-gray-400')}>
+                              <span className={'h-4 w-4 rounded-full bg-white shadow transition-transform '+(enabled ? 'translate-x-4' : '')} />
+                            </span>
+                            {action}
+                          </button>
+                          {!live && <>
+                            <button title="Edit" aria-label="Edit" className="text-purple-700" onClick={()=>openEdit(item)}><Edit3 size={16}/></button>
+                            <button title="Delete" aria-label="Delete" className="text-red-600" onClick={()=>handleDelete(item._id,item.title)}><Trash2 size={16}/></button>
+                          </>}
+                        </div>
+                      </td>
+                    </tr>
+                  })}
+                  {!items.length && <tr><td colSpan={6} className="p-10 text-center text-gray-500">{tab === 'global' && !areaNames.length ? 'Check the area in leader registration.' : 'No matching articles found.'}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
           {/* Pagination */}
           {total > limit && (
             <div className="flex items-center justify-between pt-2">

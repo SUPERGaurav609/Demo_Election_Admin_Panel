@@ -9,6 +9,29 @@ export const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3
 // ── TOKEN & TENANT HELPERS ────────────────────────────────
 const getToken = () => localStorage.getItem('admin_token')
 
+// UI visibility only. The API verifies the signed session and current account.
+export function canManageWorkPdf() {
+  try {
+    const payload = getToken().split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const session = JSON.parse(atob(payload))
+    return !!session.tenantId && !session.isSuperAdmin && !session.isImpersonated &&
+      ['admin', 'tenant_admin', 'owner', 'leader'].includes(session.role?.trim().toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+export function canViewWorkPdfActivity() {
+  try {
+    const payload = getToken().split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const session = JSON.parse(atob(payload))
+    return !!session.tenantId && !session.isSuperAdmin && !session.isImpersonated &&
+      ['admin', 'tenant_admin', 'owner', 'leader', 'area_coordinator', 'coordinator', 'content_manager'].includes(session.role?.trim().toLowerCase())
+  } catch {
+    return false
+  }
+}
+
 // ✅ Pure Environment / Dynamic Tenant Resolution (No hardcoding):
 // 1. URL Query Param (?tenant=...)
 // 2. Saved Logged-in Admin User (tenant returned by login)
@@ -298,6 +321,13 @@ export const ComplaintsAPI = {
 // 8. WORKS (Development Projects)
 // =============================================================
 export const WorksAPI = {
+  linkedComplaint: id => api('GET', '/works/' + id + '/complaint'),
+  pdfSummary: () => api('GET', '/works/all/pdf/settings'),
+  setPdfEnabled: (id, enabled) => api('PATCH', '/works/' + id + '/pdf/settings', { enabled }),
+  pdfRequests: id => api('GET', '/works/' + id + '/pdf/requests'),
+  pdfRequestsAll: params => api('GET', '/works/all/pdf/requests?' + new URLSearchParams(params || {})),
+  downloadPdf: id => api('POST', '/works/' + id + '/pdf/download'),
+  getPdfDownloads: () => api('GET', '/works/pdf-downloads'),
   getAll: (params = {}) => api('GET', `/works?${new URLSearchParams(params)}`),
   getOne: (id) => api('GET', `/works/${id}`),
   getStats: (params = {}) => api('GET', `/works/stats${params && Object.keys(params).length ? `?${new URLSearchParams(params)}` : ''}`),
@@ -467,15 +497,16 @@ export const ManifestoAPI = {
 export const NewsAPI = {
   getAll: (params = {}) => api('GET', `/news?${new URLSearchParams(params)}`),
   getAllAdmin: (params = {}) => api('GET', `/news/admin?${new URLSearchParams(params)}`),
-  getOne: (id) => (typeof window !== 'undefined' && window.location.search.includes('type=global')) ? api('GET', `/api/news/${id}`) : api('GET', `/news/admin/${id}`).catch(() => api('GET', `/news/${id}`)).catch(() => api('GET', `/api/news/${id}`)),
+  getOne: (id) => (typeof window !== 'undefined' && window.location.search.includes('type=global')) ? api('GET', `/admin/rss/${id}`) : api('GET', `/news/admin/${id}`).catch(() => api('GET', `/news/${id}`)).catch(() => api('GET', `/admin/rss/${id}`)),
   getCategories: () => api('GET', '/news/categories'),
   getStats: () => api('GET', '/news/stats'),
-  getGlobal: (params = {}) => api('GET', `/api/news?${new URLSearchParams(params)}`),
-  getGlobalCategories: () => api('GET', '/api/news/categories'),
-  syncGlobal: () => api('POST', '/api/news/sync'),
+  getGlobal: (params = {}) => api('GET', `/admin/rss?${new URLSearchParams(params)}`),
+  setPaused: (id, paused) => api('PATCH', `/admin/rss/${id}/pause`, { paused }),
+  getGlobalCategories: () => api('GET', '/admin/rss/categories'),
+  syncGlobal: () => api('POST', '/admin/rss/sync'),
   create: (data) => api('POST', '/news', data),
   update: (id, data) => api('PATCH', `/news/${id}`, data),
-  updateStatus: (id, status) => api('PATCH', `/news/${id}/status`, { status }),
+  updateStatus: (id, status) => api('PATCH', `/news/${id}/status`, { status, leaderReviewed: status === "published" }),
   remove: (id) => api('DELETE', `/news/${id}`),
 }
 

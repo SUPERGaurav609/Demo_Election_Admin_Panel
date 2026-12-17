@@ -23,6 +23,7 @@ import { useNavigate } from 'react-router-dom'
 import { PosterAPI, UploadAPI, BASE_URL } from '../../api/adminApis'
 import { Skeleton, ApiError, useToast } from '../../hooks/useFetch.jsx'
 import { confirmDialog } from '../../utils/sweetAlert'
+import PosterStudioModal from './PosterStudioModal'
 
 const EMPTY = {
   name: '',

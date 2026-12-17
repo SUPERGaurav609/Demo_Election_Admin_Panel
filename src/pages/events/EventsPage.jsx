@@ -1,3 +1,4 @@
+﻿import ShareLink from '../ShareLink'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -646,172 +647,61 @@ export default function EventsPage() {
         </div>
       )}
 
-      {/* Events List Cards */}
+      {/* Stats Row */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+        <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-xs">
+          <p className="text-lg font-black text-gray-900">{items.length}</p>
+          <p className="text-[10px] font-bold text-gray-400 uppercase">Total Events</p>
+        </div>
+        <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-xs">
+          <p className="text-lg font-black text-emerald-600">{items.filter(e => !e.startDate || new Date(e.startDate) >= new Date()).length}</p>
+          <p className="text-[10px] font-bold text-gray-400 uppercase">Upcoming</p>
+        </div>
+        <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-xs">
+          <p className="text-lg font-black text-amber-600">{items.filter(e => e.startDate && new Date(e.startDate) < new Date()).length}</p>
+          <p className="text-[10px] font-bold text-gray-400 uppercase">Past Events</p>
+        </div>
+        <div className="bg-white rounded-2xl p-3.5 border border-gray-100 shadow-xs">
+          <p className="text-lg font-black text-blue-600">{items.reduce((acc, e) => acc + (e.goingCount || e.rsvpCount || 0), 0)}</p>
+          <p className="text-[10px] font-bold text-gray-400 uppercase">Total Going</p>
+        </div>
+      </div>
+
+      {/* Events List Table */}
       {loading ? (
         <Skeleton rows={5} />
       ) : error ? (
         <ApiError message={error} onRetry={load} />
       ) : (
-        <>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {items.map((e) => {
-              const banner = resolveBannerUrl(e.bannerUrl)
-              const badgeColor =
-                CATEGORY_COLORS[e.category] || 'bg-gray-100 text-gray-800 border-gray-200'
-
-              return (
-                <div
-                  key={e._id}
-                  onClick={() => navigate(`/events/${e._id}`)}
-                  className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden cursor-pointer hover:shadow-md transition-all active:scale-[0.99] flex flex-col justify-between group"
-                >
-                  <div>
-                    {/* Event Banner */}
-                    <div
-                      className="h-32 relative flex items-center justify-center overflow-hidden"
-                      style={{
-                        background: `linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 60%, #000))`,
-                      }}
-                    >
-                      {banner ? (
-                        <img
-                          src={banner}
-                          alt={e.title}
-                          className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                        />
-                      ) : (
-                        <Calendar className="w-10 h-10 text-white/40" />
-                      )}
-
-                      {/* Top Badges */}
-                      <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                        <span
-                          className={`text-[10px] font-black px-2.5 py-0.5 rounded-full border shadow-xs ${badgeColor}`}
-                        >
-                          {e.category || 'Jan Sabha'}
-                        </span>
-                      </div>
-
-                      <div className="absolute top-2.5 right-2.5">
-                        <span
-                          className={`text-[9px] font-bold px-2 py-0.5 rounded-full shadow-xs ${
-                            e.isPublished !== false
-                              ? 'bg-emerald-500 text-white'
-                              : 'bg-amber-400 text-gray-900 font-bold'
-                          }`}
-                        >
-                          {e.isPublished !== false ? 'Live' : 'Draft'}
-                        </span>
-                      </div>
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-xs overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-xs">
+            <thead className="bg-gray-50 text-gray-600">
+              <tr>
+                {['Event Title', 'Category', 'Date', 'Location', 'Going', 'Actions'].map(h => (
+                  <th key={h} className="p-3 font-bold whitespace-nowrap">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((e) => (
+                <tr key={e._id} onClick={() => navigate(`/events/${e._id}`)} className="border-t border-gray-100 hover:bg-gray-50 cursor-pointer whitespace-nowrap">
+                  <td className="p-3 font-bold text-gray-900">{e.title}</td>
+                  <td className="p-3">{e.category || e.eventType || 'General'}</td>
+                  <td className="p-3 text-gray-600">{e.startDate ? new Date(e.startDate).toLocaleDateString('en-IN') : 'â€”'}</td>
+                  <td className="p-3 text-gray-600">{e.location || 'â€”'}</td>
+                  <td className="p-3 font-bold text-emerald-600">{e.goingCount || e.rsvpCount || 0}</td>
+                  <td className="p-3" onClick={(ev) => ev.stopPropagation()}>
+                    <div className="flex items-center gap-1.5">
+                      <ShareLink path={'/events/' + e._id} />
+                      <button onClick={() => handleEdit(e)} className="px-2 py-1 text-xs font-bold text-blue-600 hover:bg-blue-50 rounded-lg">Edit</button>
+                      <button onClick={() => handleDelete(e._id)} className="px-2 py-1 text-xs font-bold text-red-500 hover:bg-red-50 rounded-lg">Delete</button>
                     </div>
-
-                    {/* Content */}
-                    <div className="p-4 space-y-2">
-                      <p className="text-base font-black text-gray-900 leading-snug line-clamp-2">
-                        {e.title}
-                      </p>
-
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 font-medium">
-                        <span className="flex items-center gap-1">
-                          <Calendar className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                          {(e.startDate || e.date)
-                            ? new Date(e.startDate || e.date).toLocaleDateString('en-IN', {
-                                day: 'numeric',
-                                month: 'short',
-                                year: 'numeric',
-                              })
-                            : '—'}
-                        </span>
-
-                        {(e.startTime || e.time) && (
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                            {e.startTime || e.time}
-                          </span>
-                        )}
-
-                        <span className="flex items-center gap-1">
-                          <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                          <span className="truncate max-w-[150px]">
-                            {e.location || e.venue || 'TBD'}
-                          </span>
-                        </span>
-                      </div>
-
-                      {e.description && (
-                        <p className="text-xs text-gray-400 line-clamp-2 leading-relaxed">
-                          {e.description}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Card Bottom Meta & Actions */}
-                  <div className="p-4 pt-3 border-t border-gray-50 flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-xs text-gray-400">
-                      {e.area?.name ? (
-                        <span className="flex items-center gap-1 text-[11px] font-semibold text-gray-500 bg-gray-50 px-2.5 py-1 rounded-lg border border-gray-100">
-                          <Compass className="w-3 h-3 text-gray-400" />
-                          {e.area.name}
-                        </span>
-                      ) : e.registrationRequired ? (
-                        <span className="text-[11px] font-semibold text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-100">
-                          Pass Required
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-medium text-gray-400">Open for all</span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5" onClick={(ev) => ev.stopPropagation()}>
-                      {e.mapLink && (
-                        <a
-                          href={e.mapLink}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="p-1.5 text-gray-400 hover:text-blue-600 rounded-lg hover:bg-gray-100 transition-colors"
-                          title="View Map"
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </a>
-                      )}
-                      <button
-                        onClick={(ev) => {
-                          ev.stopPropagation()
-                          handleEdit(e)
-                        }}
-                        className="px-2.5 py-1 text-xs font-bold text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={(ev) => {
-                          ev.stopPropagation()
-                          handleDelete(e._id)
-                        }}
-                        className="px-2.5 py-1 text-xs font-bold text-red-500 hover:bg-red-50 rounded-lg transition-colors"
-                      >
-                        Del
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-
-          {items.length === 0 && (
-            <div className="bg-white rounded-3xl p-12 text-center border border-gray-100 flex flex-col items-center justify-center">
-              <div className="w-14 h-14 rounded-2xl bg-gray-50 flex items-center justify-center mb-3">
-                <Calendar className="w-7 h-7 text-gray-300" />
-              </div>
-              <p className="text-base font-bold text-gray-700">No events found</p>
-              <p className="text-xs text-gray-400 mt-1 max-w-xs">
-                Click "Create Event" to schedule rallies, public meetings, and jan sabhas.
-              </p>
-            </div>
-          )}
-        </>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )

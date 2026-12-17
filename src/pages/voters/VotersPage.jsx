@@ -159,8 +159,9 @@ export default function VotersPage() {
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
                   <th className="py-3 px-4">EPIC No.</th>
                   <th className="py-3 px-4">Voter Name</th>
+                  <th className="py-3 px-4">DOB</th>
                   <th className="py-3 px-4">Guardian (S/o, W/o)</th>
-                  <th className="py-3 px-4">Constituency / Booth</th>
+                  <th className="py-3 px-4">Location / Booth</th>
                   <th className="py-3 px-4">Mobile</th>
                   <th className="py-3 px-4">Record</th>
                   <th className="py-3 px-4 text-right">Action</th>
@@ -171,9 +172,11 @@ export default function VotersPage() {
                   <tr key={voter._id} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3 px-4 font-mono font-bold text-indigo-700">{voter.epicNumber}</td>
                     <td className="py-3 px-4 font-bold text-slate-900">{voter.name}</td>
+                    <td className="py-3 px-4 tabular-nums">{voter.dob ? new Date(voter.dob).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }) : '-'}</td>
                     <td className="py-3 px-4 text-xs text-slate-500">{voter.fatherOrHusbandName || '—'}</td>
                     <td className="py-3 px-4 text-slate-800">
-                        <span className="font-semibold">{voter.constituency || voter.areaId?.name || '—'}</span>
+                        {voter.address && <div className="max-w-xs whitespace-normal">{voter.address}</div>}
+                        <span className="font-semibold">{voter.areaId?.name || voter.constituency || '—'}</span>
                       <span className="text-xs text-slate-500 ml-1.5">
                         • Booth {voter.boothNumber || 'N/A'} {voter.ward ? `• ${voter.ward}` : ''}
                       </span>

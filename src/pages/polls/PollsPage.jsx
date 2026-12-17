@@ -1,3 +1,4 @@
+import ShareLink from '../ShareLink'
 import { useState, useEffect, useCallback } from 'react'
 import {
   BarChart3, Plus, X, ChevronDown, ChevronUp,
@@ -27,6 +28,7 @@ function StatusBadge({ status, isActive }) {
 // Analytics Modal
 function AnalyticsModal({ pollId, question, onClose }) {
   const [data, setData] = useState(null)
+  const [feedbackIndex, setFeedbackIndex] = useState(0)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
@@ -68,6 +70,20 @@ function AnalyticsModal({ pollId, question, onClose }) {
                 ))}
               </div>
 
+              <section className="space-y-2">
+                <h3 className="font-bold text-sm">Booth feedback</h3>
+                <label className="block text-xs">Choose the response to compare
+                  <select className="w-full rounded-xl border p-2 mt-1" value={feedbackIndex} onChange={e => setFeedbackIndex(Number(e.target.value))}>
+                    {data.options?.map((o,i) => <option key={o.optionId} value={i}>{o.text}</option>)}
+                  </select>
+                </label>
+                <p className="text-xs text-gray-500">Select the dissatisfied response to compare booths. Only booths with at least 5 responses and a recorded booth number appear.</p>
+                {[...(data.boothBreakdown || [])].sort((a,b) => b.counts[feedbackIndex]/b.responses - a.counts[feedbackIndex]/a.responses).map(row =>
+                  <div key={row.booth} className="flex justify-between rounded-lg bg-gray-50 p-2 text-xs">
+                    <b>Booth {row.booth}</b><span>{row.counts[feedbackIndex]} / {row.responses} ({Math.round(100 * row.counts[feedbackIndex] / row.responses)}%)</span>
+                  </div>)}
+                {!data.boothBreakdown?.length && <p className="text-xs">No eligible booths yet.</p>}
+              </section>
               {/* Option Breakdown */}
               {(data.options || data.optionBreakdown) && (
                 <div>
@@ -594,6 +610,7 @@ export default function PollsPage() {
                     </button>
 
                     {/* Export CSV */}
+                    <ShareLink path={'/polls?poll=' + p._id} />
                     <button onClick={() => handleExport(p._id, p.question)}
                       className="flex items-center justify-center gap-1 text-[11px] font-bold px-2 py-2 rounded-xl bg-gray-50 text-gray-600">
                       <Download className="w-3.5 h-3.5" />Export CSV
