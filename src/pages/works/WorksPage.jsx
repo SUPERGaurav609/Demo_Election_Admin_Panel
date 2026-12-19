@@ -66,6 +66,7 @@ function PdfDownloadsTab({ onOpenWork }) {
   const [page, setPage] = useState(1)
   const [refreshKey, setRefreshKey] = useState(0)
   const [data, setData] = useState({ total: 0, items: [] })
+  const [previewPhoto, setPreviewPhoto] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const limit = 25
@@ -89,8 +90,17 @@ function PdfDownloadsTab({ onOpenWork }) {
           locationText: g.latitude && g.longitude ? `${g.latitude}, ${g.longitude}` : (g.address || ''),
         }))
         const combined = [...mappedGlobal, ...(result?.items || [])]
+        const seenIds = new Set()
+        const deduped = combined.filter((item) => {
+          const tsMinute = String(item.createdAt || item.downloadedAt || '').slice(0, 16)
+          const who = String(item.userId || item.mobile || item.downloadedBy || item.epicNumber || '')
+          const key = who && tsMinute ? `${who}:${tsMinute}` : String(item._id || item.id || Math.random())
+          if (seenIds.has(key)) return false
+          seenIds.add(key)
+          return true
+        })
         if (active) {
-          setData({ total: (result?.total || 0) + mappedGlobal.length, items: combined })
+          setData({ total: deduped.length, items: deduped })
           setError('')
         }
       } catch (err) {
@@ -133,7 +143,27 @@ function PdfDownloadsTab({ onOpenWork }) {
             <td className="p-3">{row.category || row.filterCategory || '—'} • <span className="text-gray-500">{row.areaName || '—'}</span></td>
             <td className="p-3">{new Date(row.issuedAt || row.createdAt).toLocaleString('en-IN')}</td>
             <td className="p-3"><DownloadLocationMap latitude={row.latitude} longitude={row.longitude} accuracyMeters={row.locationAccuracyMeters} locationName={row.locationName} formattedAddress={row.formattedAddress || row.locationText} /></td>
-            <td className="p-3">{row.verificationCapturedAt || row.livePhotoUrl ? 'Uploaded' : '—'}</td>
+            <td className="p-3">
+              {(() => {
+                const rawPhoto = row.livePhotoUrl || row.photoUrl || row.verificationPhotoUrl || ''
+                if (!rawPhoto) return row.verificationCapturedAt ? 'Uploaded' : '—'
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const base = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+                      const url = /^(https?:\/\/|data:)/i.test(rawPhoto)
+                        ? rawPhoto
+                        : `${base}${rawPhoto.startsWith('/') ? '' : '/'}${rawPhoto}`
+                      setPreviewPhoto(url)
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                  >
+                    View Photo
+                  </button>
+                )
+              })()}
+            </td>
             <td className="p-3"><button type="button" onClick={() => onOpenWork(row.workId)}
               className="rounded-lg bg-purple-700 px-3 py-1.5 font-bold text-white">View work</button></td>
           </tr>)}</tbody>
@@ -148,6 +178,23 @@ function PdfDownloadsTab({ onOpenWork }) {
           <button type="button" disabled={page * limit >= data.total} onClick={() => setPage(value => value + 1)} className="rounded-lg border px-3 py-1.5 font-semibold disabled:opacity-40">Next</button>
         </div>
       </div>
+      {previewPhoto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setPreviewPhoto('')}
+        >
+          <div className="relative max-w-2xl w-full bg-white rounded-2xl p-3" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              onClick={() => setPreviewPhoto('')}
+              className="absolute top-3 right-3 rounded-full bg-slate-900/80 text-white px-2.5 py-1 text-xs font-bold cursor-pointer"
+            >
+              Close
+            </button>
+            <img key={previewPhoto} src={previewPhoto} alt="Verification" className="w-full max-h-[75vh] object-contain rounded-xl" />
+          </div>
+        </div>
+      )}
     </section>
   )
 }
