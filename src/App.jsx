@@ -11,6 +11,7 @@ import LoginPage from './pages/auth/LoginPage'
 import DashboardPage from './pages/dashboard/DashboardPage'
 import UsersPage from './pages/users/UsersPage'
 import VotersPage from './pages/voters/VotersPage'
+import SocialMediaPage from './pages/social-media/SocialMediaPage'
 import UserDetailPage from './pages/users/UserDetailPage'
 import AreasPage from './pages/areas/AreasPage'
 import HomepagePage from './pages/homepage/HomepagePage'
@@ -58,6 +59,7 @@ function AppRoutes() {
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="voters" element={<VotersPage />} />
+        <Route path="social-media" element={<SocialMediaPage />} />
         <Route path="users/:id" element={<UserDetailPage />} />
         <Route path="areas" element={<AreasPage />} />
         <Route path="homepage" element={<HomepagePage />} />

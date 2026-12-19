@@ -640,7 +640,9 @@ export const ConfigAPI = {
 // =============================================================
 // 25. VOTER LIST & EPIC LOOKUP (Read + Log Work, Upload is SuperAdmin-only)
 // =============================================================
+export { api }
 export const VotersAPI = {
+  sendSms: (data) => api('POST', '/admin/voters/send-sms', data),
   list: (params = {}) => {
     const q = new URLSearchParams()
     if (params.search) q.set('search', params.search)

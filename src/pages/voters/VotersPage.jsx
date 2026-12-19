@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'react-toastify'
-import { Search, UserCheck, MapPin, Phone, PlusCircle, CheckCircle2, Clock, FileText, X } from 'lucide-react'
+import { Search, UserCheck, MapPin, Phone, PlusCircle, CheckCircle2, Clock, FileText, X, MessageSquare } from 'lucide-react'
 import { VotersAPI } from '../../api/adminApis'
 
 export default function VotersPage() {
@@ -27,6 +27,59 @@ export default function VotersPage() {
     outreachNotes: '',
   })
   const [submitting, setSubmitting] = useState(false)
+  const [selectedVoterIds, setSelectedVoterIds] = useState([])
+  const [smsModalOpen, setSmsModalOpen] = useState(false)
+  const [smsMessage, setSmsMessage] = useState('')
+  const [smsSendToAll, setSmsSendToAll] = useState(false)
+  const [smsSending, setSmsSending] = useState(false)
+
+  const toggleSelectVoter = (id) => {
+    setSelectedVoterIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const allPageSelected = voters.length > 0 && voters.every((v) => selectedVoterIds.includes(v._id))
+  const toggleSelectAllPage = () => {
+    if (allPageSelected) {
+      const pageIds = new Set(voters.map((v) => v._id))
+      setSelectedVoterIds((prev) => prev.filter((id) => !pageIds.has(id)))
+    } else {
+      setSelectedVoterIds((prev) => Array.from(new Set([...prev, ...voters.map((v) => v._id)])))
+    }
+  }
+
+  const handleSendBulkSms = async (e) => {
+    e.preventDefault()
+    if (!smsMessage.trim()) {
+      toast.error('Please enter an SMS message')
+      return
+    }
+    if (!smsSendToAll && selectedVoterIds.length === 0) {
+      toast.error('Select at least one voter or choose Send to All')
+      return
+    }
+    setSmsSending(true)
+    try {
+      const res = await VotersAPI.sendSms({
+        voterIds: smsSendToAll ? undefined : selectedVoterIds,
+        sendToAll: smsSendToAll,
+        message: smsMessage.trim(),
+      })
+      const data = res?.data ?? res
+      if (!data?.totalTargeted) {
+        toast.warning('No valid 10-digit mobile numbers found for selected voters. Add mobile numbers or select "All Voters & Citizens".')
+      } else if (data?.failedCount > 0 && data?.sentCount === 0) {
+        toast.error(data?.errors?.[0] || `SMS failed for ${data.failedCount} numbers`)
+      } else {
+        toast.success(`SMS sent: ${data?.sentCount ?? 0} / ${data?.totalTargeted ?? 0}`)
+        setSmsModalOpen(false)
+        setSmsMessage('')
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || err?.message || 'Failed to send SMS')
+    } finally {
+      setSmsSending(false)
+    }
+  }
 
   const fetchVoters = useCallback(async () => {
     setLoading(true)
@@ -103,8 +156,21 @@ export default function VotersPage() {
             Search voters by EPIC (Voter ID), name, or booth number and log office work for future outreach.
           </p>
         </div>
-        <div className="px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-bold self-start sm:self-auto whitespace-nowrap shrink-0">
-          Total Voters: {total.toLocaleString('en-IN')}
+        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setSmsSendToAll(selectedVoterIds.length === 0)
+              setSmsModalOpen(true)
+            }}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            Send SMS {selectedVoterIds.length > 0 ? `(${selectedVoterIds.length})` : ''}
+          </button>
+          <div className="px-3.5 py-2 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs font-bold whitespace-nowrap">
+            Total Voters: {total.toLocaleString('en-IN')}
+          </div>
         </div>
       </div>
 
@@ -157,6 +223,15 @@ export default function VotersPage() {
             <table className="w-full min-w-max text-left border-collapse whitespace-nowrap">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase">
+                  <th className="py-3 px-4 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allPageSelected}
+                      onChange={toggleSelectAllPage}
+                      className="rounded border-slate-300 cursor-pointer"
+                      title="Select all on this page"
+                    />
+                  </th>
                   <th className="py-3 px-4">EPIC No.</th>
                   <th className="py-3 px-4">Voter Name</th>
                   <th className="py-3 px-4">DOB</th>
@@ -170,6 +245,14 @@ export default function VotersPage() {
               <tbody className="divide-y divide-slate-100 text-sm">
                 {voters.map((voter) => (
                   <tr key={voter._id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="py-3 px-4">
+                      <input
+                        type="checkbox"
+                        checked={selectedVoterIds.includes(voter._id)}
+                        onChange={() => toggleSelectVoter(voter._id)}
+                        className="rounded border-slate-300 cursor-pointer"
+                      />
+                    </td>
                     <td className="py-3 px-4 font-mono font-bold text-indigo-700">{voter.epicNumber}</td>
                     <td className="py-3 px-4 font-bold text-slate-900">{voter.name}</td>
                     <td className="py-3 px-4 tabular-nums">{voter.dob ? new Date(voter.dob).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }) : '-'}</td>
@@ -396,6 +479,76 @@ export default function VotersPage() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {smsModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-5 h-5 text-emerald-600" />
+                <h3 className="font-bold text-slate-900">Send DLT SMS Update</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSmsModalOpen(false)}
+                className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSendBulkSms} className="p-6 space-y-4">
+              <div className="flex items-center gap-4 text-sm">
+                <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+                  <input
+                    type="radio"
+                    checked={!smsSendToAll}
+                    onChange={() => setSmsSendToAll(false)}
+                    disabled={selectedVoterIds.length === 0}
+                  />
+                  Selected Voters ({selectedVoterIds.length})
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-700">
+                  <input
+                    type="radio"
+                    checked={smsSendToAll}
+                    onChange={() => setSmsSendToAll(true)}
+                  />
+                  All Voters &amp; Citizens
+                </label>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase mb-1.5">
+                  SMS Message (DLT Approved)
+                </label>
+                <textarea
+                  rows={4}
+                  value={smsMessage}
+                  onChange={(e) => setSmsMessage(e.target.value)}
+                  placeholder="Enter news or update message to send via DLT SMS..."
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  required
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setSmsModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={smsSending}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-sm font-bold cursor-pointer"
+                >
+                  {smsSending ? 'Sending...' : 'Send SMS'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
